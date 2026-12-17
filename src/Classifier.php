@@ -15,6 +15,7 @@ final class Classifier
         'unknown'  => ['review', 'DNS check failed'],
         'proxy'    => ['review', 'Behind a CDN'],
         'traffic'  => ['review', 'Recent traffic'],
+        'login'    => ['review', 'Recent login'],
         'new'      => ['review', 'New account'],
         'reseller' => ['review', 'Owns accounts'],
         'active'   => ['inuse', 'Website here'],
@@ -131,7 +132,7 @@ final class Classifier
 
     /**
      * @param array<string,array{0:string,1:string}> $domains
-     * @param array{traffic:?float,age_days:?int,owns:int} $facts
+     * @param array{traffic:?float,age_days:?int,owns:int,login_days:?int} $facts
      * @param array<string,mixed> $settings
      * @return array{0:string,1:string} [verdict, reason]
      */
@@ -172,6 +173,12 @@ final class Classifier
         }
         if ($busy) {
             return ['traffic', "DNS points elsewhere, but the account had $used"];
+        }
+        // The domain is gone, but someone still opens cPanel: perhaps for files,
+        // databases or a backup.
+        $login = $facts['login_days'];
+        if ($login !== null && $login < $settings['login_days']) {
+            return ['login', 'No domain uses this server, but someone logged in to cPanel ' . ($login === 0 ? 'today' : "$login day(s) ago")];
         }
         $first = (string)array_key_first($domains);
         return ['orphan', $first . ' ' . $domains[$first][1]];

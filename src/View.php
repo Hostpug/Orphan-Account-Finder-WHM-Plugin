@@ -18,6 +18,7 @@ final class View
         'confirm_days' => ['Days before an orphan is confirmed', 'The account must look like an orphan for this long. Protects customers who are in the middle of a DNS change.'],
         'new_days'     => ['New account period (days)', 'Younger accounts go to Needs review, because the customer may not have pointed the domain yet.'],
         'traffic_mb'   => ['Traffic that counts as use (MB)', 'This month and last month together: web, email and FTP. At or above this, an account is not called an orphan.'],
+        'login_days'   => ['Recent login period (days)', 'An account with a cPanel login this recent goes to Needs review, even when its domain is gone. 0 turns this off.'],
         'extra_ips'    => ['Extra server IPs', 'Addresses that also lead to this server but WHM does not list, such as a load balancer or a DDoS protection IP.'],
         'nameservers'  => ['Extra nameservers of ours', 'For example ns3.example.com. The ones in WHM Basic Setup are already included.'],
         'proxy_nets'   => ['Extra CDN networks', 'In the form 203.0.113.0/24. Cloudflare and Sucuri are already included.'],
@@ -241,7 +242,7 @@ final class View
     private static function settings(Listing $l, string $csrf, ?array $form): string
     {
         $html = '';
-        foreach (['When is an account an orphan?' => ['confirm_days', 'new_days', 'traffic_mb'], 'This server and DNS' => ['extra_ips', 'nameservers', 'proxy_nets', 'resolvers']] as $title => $keys) {
+        foreach (['When is an account an orphan?' => ['confirm_days', 'new_days', 'traffic_mb', 'login_days'], 'This server and DNS' => ['extra_ips', 'nameservers', 'proxy_nets', 'resolvers']] as $title => $keys) {
             $html .= '<section class="card set"><h2>' . $title . '</h2>';
             foreach ($keys as $k) {
                 [$label, $hint] = self::FIELDS[$k];

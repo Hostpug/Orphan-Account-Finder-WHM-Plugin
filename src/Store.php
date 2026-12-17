@@ -15,6 +15,7 @@ final class Store
         'confirm_days' => 7,
         'new_days'     => 30,
         'traffic_mb'   => 10,
+        'login_days'   => 90,
         'extra_ips'    => [],
         'nameservers'  => [],
         'proxy_nets'   => [],

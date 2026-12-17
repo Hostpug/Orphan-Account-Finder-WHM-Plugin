@@ -33,13 +33,14 @@ The scan looks up every domain of every account (main, addon, alias, subdomain) 
 | Reseller that owns other accounts | Needs review |
 | Account younger than 30 days | Needs review |
 | DNS points elsewhere, but the account had 10 MB of traffic or more this month and last | Needs review |
+| Someone logged in to cPanel in the last 90 days | Needs review |
 | None of the above | **Orphan** |
 
 The lists are paged (25 to 200 rows). Search, status filter and sorting cover every account, not only the page you see, and the CSV contains every match.
 
 An orphan shows as *Watching* until it has looked like one for 7 days, then as *Confirmed*. The numbers can be changed under Settings.
 
-The last login date is only a hint. cPanel updates `~/.lastlogin` only when someone logs in from a new IP.
+The last login date comes from `~/.lastlogin`, which cPanel updates only when someone logs in from a new IP. A recent date shows the account is still used, but an old one does not prove that it is not.
 
 ## Before you delete an account
 

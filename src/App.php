@@ -101,7 +101,7 @@ final class App
     private static function settings(Request $req): array
     {
         $out = [];
-        foreach (['confirm_days' => [0, 365], 'new_days' => [0, 365], 'traffic_mb' => [1, 100000]] as $k => [$min, $max]) {
+        foreach (['confirm_days' => [0, 365], 'new_days' => [0, 365], 'traffic_mb' => [1, 100000], 'login_days' => [0, 3650]] as $k => [$min, $max]) {
             $v = trim($req->post($k));
             if (!preg_match('/^\d{1,6}$/', $v) || (int)$v < $min || (int)$v > $max) {
                 throw new UserError(View::FIELDS[$k][0] . " must be a whole number from $min to $max.");

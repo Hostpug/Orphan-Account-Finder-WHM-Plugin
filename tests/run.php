@@ -62,6 +62,8 @@ $cases = [
     'fresh'    => ['fresh.com', [], 0, 3, 'new'],
     'busy'     => ['busy.com', [], 50, 900, 'traffic'],
     'resell'   => ['resell.com', [], 0, 900, 'reseller'],
+    'loggedin' => ['nodns.com.test', [], 0, 900, 'login'],
+    'oldlogin' => ['oldlogin.test', [], 0, 900, 'orphan'],
     'nodns'    => ['nodns.com', [], 0, 900, 'orphan'],
     'wild'     => ['wildgone.com', ['*.wildgone.com'], 0, 900, 'orphan'],
     'wildlive' => ['wildlive.com', ['*.wildlive.com'], 0, 900, 'active'],
@@ -82,7 +84,11 @@ file_put_contents("$root/etc/userdomains", $ud);
 file_put_contents("$root/etc/wwwacct.conf", "HOST x.genhost.test\nNS ns1.genhost.test\nNS2 ns2.genhost.test\n");
 mkdir("$root/home/gone", 0700, true);
 touch("$root/home/gone/.lastlogin", 1700000000);
-file_put_contents("$root/etc/passwd", "root:x:0:0::/root:/bin/bash\ngone:x:1001:1001::/home/gone:/bin/bash\n");
+file_put_contents("$root/etc/passwd", "root:x:0:0::/root:/bin/bash\ngone:x:1001:1001::/home/gone:/bin/bash\nloggedin:x:1002:1002::/home/loggedin:/bin/bash\noldlogin:x:1003:1003::/home/oldlogin:/bin/bash\n");
+foreach (['loggedin' => 89, 'oldlogin' => 90] as $u => $days) {
+    mkdir("$root/home/$u", 0700, true);
+    touch("$root/home/$u/.lastlogin", $now - $days * 86400);
+}
 
 $zone = [
     'live.com|A' => [HERE],
@@ -203,11 +209,11 @@ $post(['action' => 'unkeep', 'user' => 'gone']);
 check('unkeep brings it back', strpos($get([]), 'value="gone"') !== false);
 $csv = App::csv(new Listing($store));
 check('CSV', strpos($csv, "gone,gone.com,\"Orphan (") !== false && strpos($csv, "'=HYPERLINK") !== false && strpos($csv, 'live.com') === false);
-$good = ['action' => 'settings', 'confirm_days' => '14', 'new_days' => '30', 'traffic_mb' => '10', 'extra_ips' => "45.1.1.1\n45.1.1.2", 'nameservers' => 'NS9.genhost.in', 'proxy_nets' => '45.9.0.0/24', 'resolvers' => '1.1.1.1 9.9.9.9'];
+$good = ['action' => 'settings', 'confirm_days' => '14', 'new_days' => '30', 'traffic_mb' => '10', 'login_days' => '60', 'extra_ips' => "45.1.1.1\n45.1.1.2", 'nameservers' => 'NS9.genhost.in', 'proxy_nets' => '45.9.0.0/24', 'resolvers' => '1.1.1.1 9.9.9.9'];
 $post($good);
 $s = $store->state()['settings'];
-check('settings saved', $s['confirm_days'] === 14 && $s['extra_ips'] === ['45.1.1.1', '45.1.1.2'] && $s['nameservers'] === ['ns9.genhost.in']);
-foreach (['confirm_days' => '-1', 'extra_ips' => '1.2.3', 'resolvers' => '', 'proxy_nets' => '1.2.3.4/99', 'nameservers' => 'a b;c'] as $k => $bad) {
+check('settings saved', $s['confirm_days'] === 14 && $s['login_days'] === 60 && $s['extra_ips'] === ['45.1.1.1', '45.1.1.2'] && $s['nameservers'] === ['ns9.genhost.in']);
+foreach (['confirm_days' => '-1', 'login_days' => 'x', 'extra_ips' => '1.2.3', 'resolvers' => '', 'proxy_nets' => '1.2.3.4/99', 'nameservers' => 'a b;c'] as $k => $bad) {
     $post([$k => $bad] + $good);
     check("bad $k refused", $store->state()['settings'] === $s);
 }

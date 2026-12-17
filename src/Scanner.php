@@ -122,6 +122,7 @@ final class Scanner
                 'traffic'  => $mb,
                 'age_days' => $a['created'] > 0 ? max(0, intdiv($now - $a['created'], 86400)) : null,
                 'owns'     => $owns[$u] ?? 0,
+                'login_days' => isset($logins[$u]) ? max(0, intdiv($now - $logins[$u], 86400)) : null,
             ], $settings);
 
             // How long it has been an orphan. A failed lookup proves nothing either
