@@ -145,7 +145,7 @@ final class App
     private static function sendCsv(Listing $list): void
     {
         $csv = self::csv($list);
-        foreach (['Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="genhost-' . $list->params['tab'] . '-accounts-' . date('Ymd') . '.csv"', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'] as $k => $v) {
+        foreach (['Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="genhost-' . $list->params['tab'] . ($list->params['tab'] === 'resellers' ? '-' : '-accounts-') . ($list->params['owner'] !== '' ? $list->params['owner'] . '-' : '') . date('Ymd') . '.csv"', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'] as $k => $v) {
             PHP_SAPI === 'cli' ? print("$k: $v\r\n") : header("$k: $v");
         }
         if (PHP_SAPI === 'cli') {
@@ -158,13 +158,24 @@ final class App
     public static function csv(Listing $list): string
     {
         $h = fopen('php://temp', 'w+');
-        fputcsv($h, ['Username', 'Main domain', 'Status', 'Reason', 'Orphan since', 'Disk MB', 'Traffic MB (this month + last)', 'Created', 'Last login from a new IP', 'Suspended', 'Owner', 'Package', 'Contact email', 'All domains', 'Keep note'], ',', '"', '');
+        // A cell that starts like a formula would run in Excel.
+        $put = function (array $row) use ($h): void {
+            fputcsv($h, array_map(function (string $v): string { return preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v; }, $row), ',', '"', '');
+        };
+        if ($list->params['tab'] === 'resellers') {
+            $put(['Reseller', 'Main domain', 'Contact email', 'Accounts', 'Orphans', 'Confirmed orphans', 'Orphan disk MB', 'Confirmed orphan disk MB', 'Total disk MB']);
+            foreach ($list->ownerRows() as $r) {
+                $put([$r['owner'], $r['domain'], $r['email'], (string)$r['accounts'], (string)$r['orphans'], (string)$r['confirmed'], (string)round($r['orphan_mb'], 1), (string)round($r['confirmed_mb'], 1), (string)round($r['total_mb'], 1)]);
+            }
+            rewind($h);
+            return (string)stream_get_contents($h);
+        }
+        $put(['Username', 'Main domain', 'Status', 'Reason', 'Orphan since', 'Disk MB', 'Traffic MB (this month + last)', 'Created', 'Last login from a new IP', 'Suspended', 'Owner', 'Package', 'Contact email', 'All domains', 'Keep note']);
         foreach ($list->rows() as $u => $a) {
             $day = function ($t): string { return $t ? date('Y-m-d', (int)$t) : ''; };
             $row = [(string)$u, $a['domain'], $a['verdict'] === 'orphan' ? 'Orphan (' . $a['state'] . ')' : Classifier::VERDICTS[$a['verdict']][1], $a['reason'], $day($a['since']), (string)$a['disk_mb'], (string)$a['traffic_mb'],
                 $day($a['created']), $day($a['last_login']), $a['suspended'] ? 'yes' : 'no', $a['owner'], $a['plan'], $a['email'], implode(' ', array_keys($a['domains'])), $a['note']];
-            // A cell that starts like a formula would run in Excel.
-            fputcsv($h, array_map(function (string $v): string { return preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v; }, $row), ',', '"', '');
+            $put($row);
         }
         rewind($h);
         return (string)stream_get_contents($h);

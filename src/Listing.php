@@ -12,7 +12,9 @@ final class Listing
 {
     public const PER_PAGE = [25, 50, 100, 200];
     public const SORTS    = ['user' => 'domain', 'disk' => 'disk_mb', 'traffic' => 'traffic_mb', 'created' => 'created', 'login' => 'last_login'];
-    private const DEFAULTS = ['tab' => 'orphan', 'q' => '', 'status' => '', 'sort' => 'disk', 'dir' => 'desc', 'p' => 1, 'per' => 50];
+    /** Sort keys of the Resellers tab, which lists owners instead of accounts. */
+    public const OWNER_SORTS = ['user' => 'owner', 'accounts' => 'accounts', 'orphans' => 'orphans', 'confirmed' => 'confirmed', 'disk' => 'orphan_mb', 'total' => 'total_mb'];
+    private const DEFAULTS = ['tab' => 'orphan', 'owner' => '', 'q' => '', 'status' => '', 'sort' => 'disk', 'dir' => 'desc', 'p' => 1, 'per' => 50];
 
     /** @var array<string,mixed> */
     public array $settings;
@@ -22,7 +24,7 @@ final class Listing
     public array $lastRun;
     /** @var array<string,array<string,array<string,mixed>>> tab => user => account */
     public array $groups;
-    /** @var array{tab:string,q:string,status:string,sort:string,dir:string,p:int,per:int} */
+    /** @var array{tab:string,owner:string,q:string,status:string,sort:string,dir:string,p:int,per:int} */
     public array $params;
 
     /** @param array<string,mixed> $query the raw query string values */
@@ -67,13 +69,75 @@ final class Listing
     {
         $q      = $this->params['q'];
         $status = $this->params['status'];
-        $rows   = array_filter($this->groups[$this->params['tab']], function (array $a, $u) use ($q, $status): bool {
-            if ($status !== '' && $a['state'] !== $status) {
+        $owner  = $this->params['owner'];
+        $rows   = array_filter($this->groups[$this->params['tab']] ?? [], function (array $a, $u) use ($q, $status, $owner): bool {
+            if (($status !== '' && $a['state'] !== $status) || ($owner !== '' && $a['owner'] !== $owner)) {
                 return false;
             }
             return $q === '' || stripos(implode("\n", array_merge([$u, $a['domain'], $a['owner'], $a['email'], $a['plan']], array_keys($a['domains']))), $q) !== false;
         }, ARRAY_FILTER_USE_BOTH);
-        $key  = self::SORTS[$this->params['sort']];
+        return $this->sorted($rows, self::SORTS[$this->params['sort']]);
+    }
+
+    /** How many accounts a tab holds, for one owner when that filter is on. */
+    public function count(string $tab): int
+    {
+        $owner = $this->params['owner'];
+        return $owner === '' ? count($this->groups[$tab]) : count(array_keys(array_column($this->groups[$tab], 'owner'), $owner, true));
+    }
+
+    /**
+     * Totals for every owner of accounts (the resellers, and root), before any search.
+     * Kept accounts count as accounts but not as orphans.
+     * @return array<string,array<string,mixed>>
+     */
+    public function owners(): array
+    {
+        $out = $own = [];
+        foreach ($this->groups as $tab => $accounts) {
+            foreach ($accounts as $u => $a) {
+                $own[$u] = $a;
+                $o       = $a['owner'];
+                $out[$o] = $out[$o] ?? ['owner' => $o, 'domain' => '', 'email' => '', 'suspended' => false, 'accounts' => 0, 'orphans' => 0, 'confirmed' => 0, 'orphan_mb' => 0.0, 'confirmed_mb' => 0.0, 'total_mb' => 0.0];
+                $mb      = (float)$a['disk_mb'];
+                $out[$o]['accounts']++;
+                $out[$o]['total_mb'] += $mb;
+                if ($tab === 'orphan') {
+                    $out[$o]['orphans']++;
+                    $out[$o]['orphan_mb'] += $mb;
+                    if ($a['state'] === 'confirmed') {
+                        $out[$o]['confirmed']++;
+                        $out[$o]['confirmed_mb'] += $mb;
+                    }
+                }
+            }
+        }
+        foreach ($out as $o => $r) {
+            if (isset($own[$o])) {
+                $out[$o] = ['domain' => $own[$o]['domain'], 'email' => $own[$o]['email'], 'suspended' => $own[$o]['suspended']] + $r;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * The owners that match the search, sorted.
+     * @return array<string,array<string,mixed>>
+     */
+    public function ownerRows(): array
+    {
+        $q = $this->params['q'];
+        return $this->sorted(array_filter($this->owners(), function (array $r) use ($q): bool {
+            return $q === '' || stripos($r['owner'] . "\n" . $r['domain'] . "\n" . $r['email'], $q) !== false;
+        }), self::OWNER_SORTS[$this->params['sort']]);
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $rows
+     * @return array<string,array<string,mixed>>
+     */
+    private function sorted(array $rows, string $key): array
+    {
         $sign = $this->params['dir'] === 'asc' ? 1 : -1;
         uksort($rows, function ($x, $y) use ($rows, $key, $sign): int {
             $a = $rows[$x][$key];
@@ -103,7 +167,7 @@ final class Listing
 
     /**
      * @param array<string,mixed> $query
-     * @return array{tab:string,q:string,status:string,sort:string,dir:string,p:int,per:int}
+     * @return array{tab:string,owner:string,q:string,status:string,sort:string,dir:string,p:int,per:int}
      */
     private function clean(array $query): array
     {
@@ -111,9 +175,10 @@ final class Listing
             return isset($query[$k]) && is_string($query[$k]) ? $query[$k] : '';
         };
         $p           = self::DEFAULTS;
-        $p['tab']    = isset(View::TABS[$v('tab')]) ? $v('tab') : $p['tab'];
+        $p['tab']    = isset(View::TABS[$v('tab')]) || $v('tab') === 'resellers' ? $v('tab') : $p['tab'];
+        $p['owner']  = $p['tab'] !== 'resellers' && preg_match('/^[A-Za-z0-9._-]{1,64}$/D', $v('owner')) ? $v('owner') : '';
         $p['q']      = substr(trim($v('q')), 0, 100);
-        $p['sort']   = isset(self::SORTS[$v('sort')]) ? $v('sort') : $p['sort'];
+        $p['sort']   = isset(($p['tab'] === 'resellers' ? self::OWNER_SORTS : self::SORTS)[$v('sort')]) ? $v('sort') : $p['sort'];
         $p['dir']    = $v('dir') === 'asc' ? 'asc' : 'desc';
         $p['p']      = max(1, (int)$v('p'));
         $p['per']    = in_array((int)$v('per'), self::PER_PAGE, true) ? (int)$v('per') : $p['per'];

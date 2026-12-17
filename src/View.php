@@ -121,15 +121,17 @@ final class View
         $tab = $p['tab'];
         $nav = '';
         foreach (self::TABS as $k => $t) {
-            $nav .= '<a href="' . self::h($l->url(['tab' => $k, 'status' => '', 'p' => 1])) . '"' . ($k === $tab ? ' class="on" aria-current="page"' : '') . '>' . $t[0] . '<span>' . number_format(count($l->groups[$k])) . '</span></a>';
+            $nav .= '<a href="' . self::h($l->url(['tab' => $k, 'status' => '', 'p' => 1])) . '"' . ($k === $tab ? ' class="on" aria-current="page"' : '') . '>' . $t[0] . '<span>' . number_format($l->count($k)) . '</span></a>';
         }
-        $rows  = $l->rows();
+        $owners = $tab === 'resellers';
+        $nav   .= '<a href="' . self::h($l->url(['tab' => 'resellers', 'owner' => '', 'q' => '', 'status' => '', 'p' => 1])) . '"' . ($owners ? ' class="on" aria-current="page"' : '') . '>Resellers<span>' . number_format(count(array_diff(array_keys($l->owners()), ['root', '']))) . '</span></a>';
+        $rows  = $owners ? $l->ownerRows() : $l->rows();
         $found = count($rows);
         $pages = max(1, (int)ceil($found / $p['per']));
         $page  = min($p['p'], $pages);
 
         $keep = '';
-        foreach (['tab', 'sort', 'dir', 'per'] as $k) {
+        foreach (['tab', 'owner', 'sort', 'dir', 'per'] as $k) {
             $keep .= '<input type="hidden" name="' . $k . '" value="' . $p[$k] . '">';
         }
         $opts = '';
@@ -138,21 +140,47 @@ final class View
         }
         $filtered = $p['q'] !== '' || $p['status'] !== '';
         $tools = '<form class="tools" method="get" action="app.cgi">' . $keep
-            . '<label class="search">' . self::icon('search') . '<input type="search" name="q" value="' . self::h($p['q']) . '" placeholder="Search username, domain, owner or email" aria-label="Search accounts"></label>'
+            . '<label class="search">' . self::icon('search') . '<input type="search" name="q" value="' . self::h($p['q']) . '" placeholder="' . ($owners ? 'Search reseller, domain or email' : 'Search username, domain, owner or email') . '" aria-label="Search"></label>'
+            . ($p['owner'] !== '' ? '<a class="chip" href="' . self::h($l->url(['owner' => '', 'p' => 1])) . '" title="Show all resellers">Reseller: <b>' . self::h($p['owner']) . '</b><span aria-hidden="true">×</span><span class="vh">Remove this filter</span></a>' : '')
             . ($opts !== '' ? '<select name="status" data-auto aria-label="Status"><option value="">All statuses</option>' . $opts . '</select>' : '')
             . '<button class="btn">Search</button>' . ($filtered ? '<a class="clear" href="' . self::h($l->url(['q' => '', 'status' => '', 'p' => 1])) . '">Clear</a>' : '')
             . '<a class="btn csv" href="' . self::h($l->url(['p' => 1]) . '&view=csv') . '">' . self::icon('download') . 'Export CSV</a></form>';
 
-        $out = '<section class="card"><nav class="tabs" aria-label="Account lists">' . $nav . '</nav>' . $tools . '<p class="about">' . self::TABS[$tab][1]
+        $out = '<section class="card"><nav class="tabs" aria-label="Account lists">' . $nav . '</nav>' . $tools . '<p class="about">' . ($owners ? 'Accounts grouped by their owner in WHM. Accounts that belong to no reseller are under root. Open a reseller to see its orphans.' : self::TABS[$tab][1])
             . ($tab === 'orphan' ? ' <b>Before you delete one:</b> check in WHMCS that it is not an active, paid service, ask the customer, and take a backup.' : '') . '</p>';
         if ($found === 0) {
-            return $out . '<div class="empty"><h2>' . ($filtered ? 'No matching accounts' : 'Nothing here') . '</h2><p>' . ($filtered ? 'Try another search, or clear the filters.' : 'No account is in this list.') . '</p></div></section>';
+            return $out . '<div class="empty"><h2>' . ($filtered ? 'No matches' : 'Nothing here') . '</h2><p>' . ($filtered ? 'Try another search, or clear the filters.' : 'No account is in this list.') . '</p></div></section>';
         }
 
+        if ($owners) {
+            $html = '';
+            foreach (array_slice($rows, ($page - 1) * $p['per'], $p['per'], true) as $r) {
+                $html .= self::ownerRow($r, $l);
+            }
+            return $out . '<div class="scroll"><table>' . self::head($l, Listing::OWNER_SORTS, ['user' => ['Reseller', ''], 'accounts' => ['Accounts', 'All accounts this reseller owns'], 'orphans' => ['Orphans', 'Orphan accounts, and their share of all its accounts'],
+                'confirmed' => ['Confirmed', 'Orphans past the waiting period'], 'disk' => ['Orphan disk', 'Disk space used by its orphans'], 'total' => ['Total disk', 'Disk space used by all its accounts']]) . '<tbody>' . $html . '</tbody></table></div>'
+                . self::pager($l, $found, $page, $pages) . '</section>';
+        }
+        $head = self::head($l, Listing::SORTS, ['user' => ['Account', ''], '' => ['Status', ''], '-' => ['Reason', ''], 'disk' => ['Disk', 'Disk space used'], 'traffic' => ['Traffic', 'Web, email and FTP, this month and last month together'],
+            'created' => ['Created', 'When the account was created'], 'login' => ['Last login', 'Last cPanel login from a new IP address. Repeat logins from the same IP are not recorded, so treat it as a hint.']]);
+        $html = '';
+        foreach (array_slice($rows, ($page - 1) * $p['per'], $p['per'], true) as $u => $a) {
+            $html .= self::row((string)$u, $a, $l, $page, $csrf);
+        }
+        return $out . '<div class="scroll"><table>' . $head . '<tbody>' . $html . '</tbody></table></div>'
+            . self::pager($l, $found, $page, $pages) . '</section>';
+    }
+
+    /**
+     * @param array<string,string> $sorts the columns that can be sorted
+     * @param array<string,array{0:string,1:string}> $cols key => [label, tip]
+     */
+    private static function head(Listing $l, array $sorts, array $cols): string
+    {
+        $p  = $l->params;
         $th = '';
-        foreach (['user' => ['Account', ''], '' => ['Status', ''], '-' => ['Reason', ''], 'disk' => ['Disk', 'Disk space used'], 'traffic' => ['Traffic', 'Web, email and FTP, this month and last month together'],
-            'created' => ['Created', 'When the account was created'], 'login' => ['Last login', 'Last cPanel login from a new IP address. Repeat logins from the same IP are not recorded, so treat it as a hint.']] as $k => [$label, $tip]) {
-            if (!isset(Listing::SORTS[$k])) {
+        foreach ($cols as $k => [$label, $tip]) {
+            if (!isset($sorts[$k])) {
                 $th .= '<th>' . $label . '</th>';
                 continue;
             }
@@ -161,12 +189,22 @@ final class View
             $th .= '<th' . ($k === 'user' ? '' : ' class="r"') . ($on ? ' aria-sort="' . $p['dir'] . 'ending"' : '') . '><a href="' . self::h($l->url(['sort' => $k, 'dir' => $dir, 'p' => 1])) . '" title="' . $tip . '"' . ($on ? ' class="on"' : '') . '>' . $label
                 . ($on ? ($p['dir'] === 'desc' ? ' ↓' : ' ↑') : '') . '</a></th>';
         }
-        $html = '';
-        foreach (array_slice($rows, ($page - 1) * $p['per'], $p['per'], true) as $u => $a) {
-            $html .= self::row((string)$u, $a, $l, $page, $csrf);
-        }
-        return $out . '<div class="scroll"><table><thead><tr>' . $th . '<th><span class="vh">Action</span></th></tr></thead><tbody>' . $html . '</tbody></table></div>'
-            . self::pager($l, $found, $page, $pages) . '</section>';
+        return '<thead><tr>' . $th . '<th><span class="vh">Action</span></th></tr></thead>';
+    }
+
+    /** @param array<string,mixed> $r */
+    private static function ownerRow(array $r, Listing $l): string
+    {
+        $o    = (string)$r['owner'];
+        $sub  = $o === 'root' ? 'Not under a reseller' : ($r['domain'] !== '' ? $r['domain'] : 'No cPanel account of its own here');
+        $link = self::h($l->url(['tab' => 'orphan', 'owner' => $o, 'q' => '', 'status' => '', 'sort' => 'disk', 'dir' => 'desc', 'p' => 1]));
+        $open = $o !== '' && $r['orphans'] > 0;
+        return '<tr><td class="acc"><b>' . ($open ? '<a href="' . $link . '">' . self::h($o) . '</a>' : self::h($o === '' ? 'Unknown' : $o)) . '</b>' . ($r['suspended'] ? '<span class="pill p-off">Suspended</span>' : '') . '<small>' . self::h($sub) . '</small></td>'
+            . '<td class="r">' . number_format($r['accounts']) . '</td>'
+            . '<td class="r"><b>' . number_format($r['orphans']) . '</b><small>' . self::percent($r['orphans'], $r['accounts']) . '</small></td>'
+            . '<td class="r">' . number_format($r['confirmed']) . '</td>'
+            . '<td class="r"><b>' . self::size($r['orphan_mb']) . '</b></td><td class="r">' . self::size($r['total_mb']) . '</td>'
+            . '<td class="r act">' . ($open ? '<a class="btn sm" href="' . $link . '">View orphans</a>' : '') . '</td></tr>';
     }
 
     /** @param array<string,mixed> $a */
@@ -214,7 +252,7 @@ final class View
             $per .= '<option' . ($n === $p['per'] ? ' selected' : '') . '>' . $n . '</option>';
         }
         $hidden = '';
-        foreach (['tab', 'q', 'status', 'sort', 'dir'] as $k) {
+        foreach (['tab', 'owner', 'q', 'status', 'sort', 'dir'] as $k) {
             $hidden .= '<input type="hidden" name="' . $k . '" value="' . self::h($p[$k]) . '">';
         }
         $link = function (int $n, string $label, string $attr = '') use ($l): string {
@@ -325,6 +363,7 @@ main{max-width:1440px;margin:0 auto;padding:24px 28px 0}footer{max-width:1440px;
 .tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 24px 0}.csv{margin-left:auto}.clear{color:var(--mu);font-size:13px;font-weight:600}
 input,textarea,select{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--ln2);border-radius:8px;height:36px;padding:0 11px}input:hover,textarea:hover,select:hover{border-color:#b9c0cb}textarea{height:auto;padding:8px 11px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}::placeholder{color:#79828f;opacity:1}
 .search{position:relative;flex:0 1 340px}.search .i{position:absolute;left:11px;top:10px;color:var(--mu)}.search input{width:100%;padding-left:34px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:8px;background:#fbe9e7;color:#a32517;font-size:13px;text-decoration:none}.chip:hover{background:#f7dad6}td.acc b a{text-decoration:none}td.acc b a:hover{text-decoration:underline}
 .about{padding:12px 24px 16px;color:var(--mu);font-size:13px}.about b{color:var(--tx)}
 .scroll{position:relative;overflow-x:auto;border-top:1px solid var(--ln)}table{width:100%;border-collapse:collapse}th{padding:10px 12px;text-align:left;font-size:12.5px;font-weight:600;color:var(--mu);background:var(--soft);border-bottom:1px solid var(--ln);white-space:nowrap}th a{text-decoration:none}th a:hover,th a.on{color:var(--ink)}
 td{padding:13px 12px;border-bottom:1px solid #eff1f4;vertical-align:top}tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fcfcfd}th:first-child,td:first-child{padding-left:24px}th:last-child,td:last-child{padding-right:24px}.r{text-align:right;white-space:nowrap}td b{color:var(--ink);font-weight:600}.na{color:var(--mu)}

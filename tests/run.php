@@ -235,6 +235,7 @@ for ($i = 1; $i <= 4200; $i++) {
     if ($a['verdict'] === 'orphan' && $i % 20 === 0) {
         $a['since'] = $now - 20 * 86400;
     }
+    $a['owner']   = $i % 10 === 0 && $i <= 1000 ? 'resa' : ($i % 3 === 0 ? 'resb' : 'root');
     $big['accounts'][sprintf('user%04d', $i)] = $a;
 }
 $big['checked'] = 8400;
@@ -259,11 +260,29 @@ check('bad values fall back', (new Listing($store, ['tab' => 'x', 'sort' => 'y',
 check('search text is escaped', strpos($get(['q' => '"><script>z']), '<script>z') === false);
 check('CSV has every match, not one page', substr_count(App::csv(new Listing($store, ['p' => '2'])), "\n") === 421);
 
+echo "Resellers\n";
+$o   = (new Listing($store))->owners();
+$a   = (new Listing($store, ['owner' => 'resa']))->rows();
+$all = (new Listing($store))->groups;
+check('totals per reseller', $o['resa']['accounts'] === 100 && $o['resa']['orphans'] === 100 && $o['resa']['confirmed'] === 50 && abs($o['resa']['orphan_mb'] - array_sum(array_column($a, 'disk_mb'))) < 0.01);
+check('the totals add up to the whole server', array_sum(array_column($o, 'accounts')) === 4200 && array_sum(array_column($o, 'orphans')) === 420 && abs(array_sum(array_column($o, 'orphan_mb')) - array_sum(array_column($all['orphan'], 'disk_mb'))) < 0.01);
+check('owner filter is exact', count($a) === 100 && array_unique(array_column($a, 'owner')) === ['resa'] && count($rows(['owner' => 'res'])) === 0);
+$html = $get(['tab' => 'resellers']);
+check('reseller page links to its orphans', strpos($html, 'app.cgi?tab=orphan&amp;owner=resa"') !== false && strpos($html, 'Not under a reseller') !== false);
+check('tab counts follow the reseller', strpos($get(['owner' => 'resa']), 'In use<span>0</span>') !== false);
+check('search and sort resellers', array_column((new Listing($store, ['tab' => 'resellers', 'q' => 'RESB']))->ownerRows(), 'owner') === ['resb'] && array_column((new Listing($store, ['tab' => 'resellers', 'sort' => 'user', 'dir' => 'asc']))->ownerRows(), 'owner') === ['resa', 'resb', 'root']);
+check('bad owner value is dropped', (new Listing($store, ['owner' => "a\"\r\nX: y"]))->params['owner'] === '');
+$csv = App::csv(new Listing($store, ['tab' => 'resellers']));
+check('reseller CSV', substr_count($csv, "\n") === 4 && strpos($csv, "resa,,,100,100,50,") !== false);
+check('CSV of one reseller', substr_count(App::csv(new Listing($store, ['owner' => 'resa'])), "\n") === 101);
+
 $dump = getenv('GHO_DUMP_DIR');
 if (is_string($dump) && $dump !== '') {
     foreach (['orphan', 'review', 'inuse'] as $t) {
         file_put_contents("$dump/$t.html", $get(['tab' => $t] + ($t === 'inuse' ? ['p' => '7'] : [])));
     }
+    file_put_contents("$dump/resellers.html", $get(['tab' => 'resellers']));
+    file_put_contents("$dump/owner.html", $get(['owner' => 'resa']));
     file_put_contents("$dump/settings.html", $get(['view' => 'settings']));
 }
 $log = @file_get_contents("$root/data/error.log");

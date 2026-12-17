@@ -38,6 +38,8 @@ The scan looks up every domain of every account (main, addon, alias, subdomain) 
 
 The lists are paged (25 to 200 rows). Search, status filter and sorting cover every account, not only the page you see, and the CSV contains every match.
 
+The **Resellers** tab groups the accounts by owner: how many each reseller has, how many are orphans or confirmed, and the disk space they use. Open a reseller to see only its accounts. Both lists can be exported.
+
 An orphan shows as *Watching* until it has looked like one for 7 days, then as *Confirmed*. The numbers can be changed under Settings.
 
 The last login date comes from `~/.lastlogin`, which cPanel updates only when someone logs in from a new IP. A recent date shows the account is still used, but an old one does not prove that it is not.
