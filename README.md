@@ -9,13 +9,14 @@ It is read-only. It never suspends, changes or deletes an account; you do that i
 Needs cPanel & WHM with cPanel's own PHP 7.4 or newer, and outgoing UDP port 53 to the DNS resolvers (1.1.1.1 and 8.8.8.8 by default).
 
 ```bash
-tar xzf genhost-orphan-finder-1.0.0.tar.gz
-cd genhost-orphan-finder
+cd /root
+git clone https://github.com/Hostpug/Orphan-Account-Finder-WHM-Plugin.git
+cd Orphan-Account-Finder-WHM-Plugin
 bash install.sh
 /usr/local/cpanel/3rdparty/bin/php /usr/local/genhost-orphan/bin/scan.php   # first scan
 ```
 
-Then open WHM as root > Plugins > GenHost Orphan Finder. A scan also runs every night between 4 and 5. Run `install.sh` again to upgrade. `uninstall.sh` removes the plugin; `--purge` also removes its data.
+Then open WHM as root > Plugins > GenHost Orphan Finder. A scan also runs every night between 4 and 5. To upgrade, run `git pull && bash install.sh` in the same folder. `uninstall.sh` removes the plugin; `--purge` also removes its data.
 
 ## How an account is judged
 
