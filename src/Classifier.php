@@ -111,6 +111,12 @@ final class Classifier
         if ($failed !== '') {
             return ['unknown', $failed];
         }
+        // A private nameserver can exist only as a record at the registrar, with
+        // no address in DNS. It may well be this server, so do not guess.
+        $ns = array_filter($this->dns["$d|NS"]['data'] ?? [], [Net::class, 'isHost']);
+        if ($ns !== [] && array_filter($ns, [$this, 'ips']) === []) {
+            return ['unknown', 'uses nameserver ' . reset($ns) . ', which has no address in DNS'];
+        }
         if ($this->isProxied($d) || $this->isProxied("www.$d")) {
             return ['proxy', 'is behind a CDN, which hides the real server'];
         }

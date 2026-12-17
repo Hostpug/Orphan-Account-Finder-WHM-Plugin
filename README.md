@@ -26,9 +26,9 @@ The scan looks up every domain of every account (main, addon, alias, subdomain) 
 |---|---|
 | A domain, or its www, points to this server (IPv4 or IPv6) | In use |
 | Its MX, or its `mail.` name, points to this server | In use |
-| It uses our nameservers. Deleting the account would delete its DNS zone | In use |
+| It uses our nameservers, or the customer's own nameservers with an address of this server. Deleting the account would delete its DNS zone | In use |
 | Behind a CDN such as Cloudflare, and the account had traffic | In use |
-| A DNS lookup failed | Needs review |
+| A DNS lookup failed, or its nameservers have no address in DNS | Needs review |
 | Behind a CDN, with almost no traffic | Needs review |
 | Reseller that owns other accounts | Needs review |
 | Account younger than 30 days | Needs review |
