@@ -24,197 +24,256 @@ final class View
         'resolvers'    => ['DNS resolvers', 'Use public resolvers. This server\'s own one may answer from old zones stored here.'],
     ];
 
+    /** Stroke icons on a 24px grid. */
+    private const ICONS = [
+        'logo'     => '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M8 10.5h5"/>',
+        'refresh'  => '<path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/>',
+        'search'   => '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+        'download' => '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+        'sliders'  => '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+        'alert'    => '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2h.01"/>',
+        'ok'       => '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
+        'err'      => '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V13M12 16.2h.01"/>',
+        'chev'     => '<path d="M9 6l6 6-6 6"/>',
+        'prev'     => '<path d="M15 6l-6 6 6 6"/>',
+        'bookmark' => '<path d="M6 4h12v16l-6-4.5L6 20z"/>',
+        'lock'     => '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+    ];
+
     public static function h(string $s): string
     {
         return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    /**
-     * Accounts of one tab, biggest first.
-     * @return array<string,array<string,mixed>>
-     */
-    public static function rows(Store $store, string $tab): array
+    private static function icon(string $name): string
     {
-        $rows = self::group($store)[$tab] ?? [];
-        uasort($rows, function (array $a, array $b): int {
-            return ($b['disk_mb'] ?? 0) <=> ($a['disk_mb'] ?? 0);
-        });
-        return $rows;
-    }
-
-    /** @return array<string,array<string,array<string,mixed>>> tab => user => account */
-    private static function group(Store $store): array
-    {
-        $keep = $store->state()['keep'];
-        $out  = array_fill_keys(array_keys(self::TABS), []);
-        foreach ((array)($store->read('results.json')['accounts'] ?? []) as $u => $a) {
-            // A different creation date means a new account took over the username.
-            $kept      = isset($keep[$u]) && $keep[$u]['created'] === $a['created'];
-            $a['note'] = $kept ? (string)$keep[$u]['note'] : '';
-            $out[$kept ? 'kept' : Classifier::VERDICTS[$a['verdict']][0]][$u] = $a;
-        }
-        return $out;
+        return '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . self::ICONS[$name] . '</svg>';
     }
 
     /**
      * @param array{0:string,1:string}|null $flash
      * @param array<string,mixed>|null $form values of a refused form
      */
-    public static function render(Store $store, string $view, string $tab, string $csrf, ?array $flash, ?array $form): string
+    public static function render(Listing $l, bool $running, string $view, string $csrf, ?array $flash, ?array $form): string
     {
-        $tab     = isset(self::TABS[$tab]) ? $tab : 'orphan';
-        $groups  = self::group($store);
-        $running = $store->scanRunning();
-        $nav     = '';
-        foreach (self::TABS as $k => $t) {
-            $nav .= '<a href="app.cgi?tab=' . $k . '"' . ($view !== 'settings' && $k === $tab ? ' class="on" aria-current="page"' : '') . '>' . $t[0] . ' <span class="n">' . count($groups[$k]) . '</span></a>';
-        }
-        $nav .= '<a href="app.cgi?view=settings"' . ($view === 'settings' ? ' class="on" aria-current="page"' : '') . '>Settings</a>';
+        $settings = $view === 'settings';
+        $here     = $settings ? 'app.cgi?view=settings' : $l->url();
+        $last     = $running ? '<span class="live"><i></i>Scan in progress</span>'
+            : ($l->scan === [] ? 'Not scanned yet' : 'Last scan ' . self::when((int)$l->scan['time']));
 
-        $msg = $flash === null ? '' : '<div class="msg ' . ($flash[0] === 'ok' ? 'ok' : 'err') . '" role="status">' . self::h($flash[1]) . '</div>';
-        $scan = '<form method="post" action="app.cgi?tab=' . $tab . '">' . self::hidden($csrf, 'scan')
-            . '<button class="btn pri"' . ($running ? ' disabled' : '') . '>' . ($running ? 'Scanning…' : 'Scan now') . '</button></form>';
+        $top = '<header class="top"><a class="brand" href="app.cgi"><span class="mark">' . self::icon('logo') . '</span><span><b>Orphan Finder</b><small>GenHost</small></span></a>'
+            . '<div class="bar"><span class="last">' . $last . '</span>'
+            . '<a class="btn' . ($settings ? ' on' : '') . '" href="' . ($settings ? 'app.cgi' : 'app.cgi?view=settings') . '">' . self::icon($settings ? 'prev' : 'sliders') . ($settings ? 'Back to accounts' : 'Settings') . '</a>'
+            . '<form method="post" action="' . self::h($here) . '">' . self::hidden($csrf, 'scan') . '<button class="btn pri"' . ($running ? ' disabled' : '') . '>' . self::icon('refresh') . ($running ? 'Scanning' : 'Scan now') . '</button></form></div></header>';
 
-        return self::page(Config::APP_NAME,
-            '<header class="top"><a class="brand" href="app.cgi"><span class="mark">G</span><span><b>GenHost</b><small>Orphan Finder</small></span></a>' . $scan . '</header>'
-            . '<nav class="tabs" aria-label="Sections">' . $nav . '</nav><main>' . $msg
-            . ($view === 'settings' ? self::settings($store, $csrf, $form) : self::status($store, $groups, $running) . self::table($store, $tab, $csrf))
-            . '</main><footer>' . self::h(Config::APP_NAME . ' · Version ' . Config::VERSION) . ' · Read-only: it never changes, suspends or deletes an account.</footer>',
-            $running && $view !== 'settings' ? '<meta http-equiv="refresh" content="5;url=app.cgi?tab=' . $tab . '">' : '');
+        $msg = $flash === null ? '' : self::notice($flash[0] === 'ok' ? 'ok' : 'err', self::h($flash[1]));
+        $body = $settings ? self::settings($l, $csrf, $form) : self::overview($l, $running) . self::accounts($l, $csrf);
+
+        return self::page(Config::APP_NAME, $top . '<main' . ($running && !$settings ? ' data-reload="' . self::h($here) . '"' : '') . '>' . $msg . $body . '</main>'
+            . '<footer>' . self::h(Config::APP_NAME . ' ' . Config::VERSION) . '<span>Read-only: it never changes, suspends or deletes an account.</span></footer>');
     }
 
-    /** @param array<string,array<string,array<string,mixed>>> $groups */
-    private static function status(Store $store, array $groups, bool $running): string
+    private static function notice(string $kind, string $html): string
     {
-        $res    = $store->read('results.json');
-        $status = $store->read('status.json');
-        $out    = '';
-        if (!$running && $status !== [] && !$status['ok']) {
-            $out .= '<div class="msg err" role="alert"><b>The last scan failed (' . self::when((int)$status['time']) . ').</b> ' . self::h((string)$status['error'])
-                . ($res !== [] ? ' The list below is from the scan before it.' : '') . '</div>';
+        return '<div class="msg ' . $kind . '" role="status">' . self::icon($kind === 'warn' ? 'alert' : $kind) . '<div>' . $html . '</div></div>';
+    }
+
+    private static function overview(Listing $l, bool $running): string
+    {
+        $out = '';
+        if (!$running && $l->lastRun !== [] && !$l->lastRun['ok']) {
+            $out .= self::notice('err', '<b>The last scan failed (' . self::when((int)$l->lastRun['time']) . ').</b> ' . self::h((string)$l->lastRun['error'])
+                . ($l->scan !== [] ? ' The list below is from the scan before it.' : ''));
         }
-        if ($res === []) {
+        if ($l->scan === []) {
             return $out;
         }
-        $total = count($res['accounts']);
-        $days  = (int)$store->state()['settings']['confirm_days'];
-        $mb    = $sure = 0;
-        foreach ($groups['orphan'] as $a) {
-            $mb   += $a['disk_mb'] ?? 0;
-            $sure += self::confirmed($a, $days) ? 1 : 0;
+        $n      = array_map('count', $l->groups);
+        $total  = array_sum($n);
+        $orphan = $l->groups['orphan'];
+        $mb     = (float)array_sum(array_column($orphan, 'disk_mb'));
+        $sure   = array_filter($orphan, function (array $a): bool { return $a['state'] === 'confirmed'; });
+        $sureMb = (float)array_sum(array_column($sure, 'disk_mb'));
+        if ($total >= 10 && $n['orphan'] > $total * 0.6) {
+            $out .= self::notice('warn', '<b>' . number_format($n['orphan']) . ' of ' . number_format($total) . ' accounts look like orphans, which is unusually many.</b> This server may have an IP the plugin does not know. '
+                . 'Known IPs: ' . self::h(implode(', ', array_slice($l->scan['ips'], 0, 12))) . '. Add missing ones under Settings before you act on this list.');
         }
-        if ($total >= 10 && count($groups['orphan']) > $total * 0.6) {
-            $out .= '<div class="msg warn"><b>' . count($groups['orphan']) . ' of ' . $total . ' accounts look like orphans, which is unusually many.</b> This server may have an IP the plugin does not know. '
-                . 'Known IPs: ' . self::h(implode(', ', array_slice($res['ips'], 0, 12))) . '. Add missing ones under Settings before you act on this list.</div>';
+        $bar = $legend = '';
+        foreach (['orphan', 'review', 'inuse', 'kept'] as $k) {
+            if ($n[$k] > 0) {
+                $bar .= '<i class="c-' . $k . '" style="flex-grow:' . $n[$k] . '"></i>';
+            }
+            $legend .= '<li><i class="c-' . $k . '"></i>' . self::TABS[$k][0] . '<b>' . number_format($n[$k]) . '</b><span>' . self::percent($n[$k], $total) . '</span></li>';
         }
-        $out .= '<div class="kpis">'
-            . self::kpi('Orphan accounts', (string)count($groups['orphan']), "$sure confirmed for $days days or more")
-            . self::kpi('Disk space they use', self::size((float)$mb), 'What you would get back')
-            . self::kpi('Needs review', (string)count($groups['review']), 'Not counted as orphans')
-            . self::kpi('Accounts checked', (string)$total, $res['checked'] . ' domains, last scan ' . self::when((int)$res['time']))
-            . '</div>';
-        return $out;
+        return $out . '<section class="over"><div class="card space"><h2>Disk space used by orphans</h2><div class="big">' . self::size($mb) . '</div>'
+            . '<p>' . ($n['orphan'] === 0 ? 'No orphan accounts found.' : '<b>' . self::size($sureMb) . '</b> is confirmed (' . number_format(count($sure)) . ' accounts). The rest is still being watched.') . '</p></div>'
+            . '<div class="card split"><div class="sh"><h2>' . number_format($total) . ' accounts checked</h2><span>' . number_format($l->scan['checked']) . ' domains in ' . self::duration((float)$l->scan['seconds']) . '</span></div>'
+            . '<div class="stackbar" aria-hidden="true">' . $bar . '</div><ul>' . $legend . '</ul></div></section>';
     }
 
-    private static function kpi(string $label, string $value, string $foot): string
+    private static function accounts(Listing $l, string $csrf): string
     {
-        return '<div class="kpi"><div class="kl">' . self::h($label) . '</div><div class="kv">' . self::h($value) . '</div><div class="mu">' . self::h($foot) . '</div></div>';
-    }
+        if ($l->scan === []) {
+            return '<section class="card empty"><span class="ei">' . self::icon('logo') . '</span><h2>No results yet</h2><p>Click Scan now to look up every domain on this server in public DNS. With thousands of accounts this can take several minutes.</p></section>';
+        }
+        $p   = $l->params;
+        $tab = $p['tab'];
+        $nav = '';
+        foreach (self::TABS as $k => $t) {
+            $nav .= '<a href="' . self::h($l->url(['tab' => $k, 'status' => '', 'p' => 1])) . '"' . ($k === $tab ? ' class="on" aria-current="page"' : '') . '>' . $t[0] . '<span>' . number_format(count($l->groups[$k])) . '</span></a>';
+        }
+        $rows  = $l->rows();
+        $found = count($rows);
+        $pages = max(1, (int)ceil($found / $p['per']));
+        $page  = min($p['p'], $pages);
 
-    private static function table(Store $store, string $tab, string $csrf): string
-    {
-        if ($store->read('results.json') === []) {
-            return '<div class="card empty"><h2>No scan yet</h2><p>Click Scan now. It looks up every domain on this server in public DNS and usually takes a few minutes at most.</p></div>';
+        $keep = '';
+        foreach (['tab', 'sort', 'dir', 'per'] as $k) {
+            $keep .= '<input type="hidden" name="' . $k . '" value="' . $p[$k] . '">';
         }
-        $rows = self::rows($store, $tab);
-        $head = '<div class="ch"><div><h2>' . self::TABS[$tab][0] . '</h2><p class="mu">' . self::TABS[$tab][1] . '</p></div>';
-        if ($rows === []) {
-            return '<div class="card">' . $head . '</div><div class="empty"><p>No accounts here.</p></div></div>';
+        $opts = '';
+        foreach ($l->statuses() as $k => $label) {
+            $opts .= '<option value="' . $k . '"' . ($k === $p['status'] ? ' selected' : '') . '>' . $label . '</option>';
         }
-        $head .= '<div class="tools"><input type="search" id="q" placeholder="Search accounts" aria-label="Search accounts"><a class="btn" href="app.cgi?view=csv&amp;tab=' . $tab . '">Download CSV</a></div></div>';
-        if ($tab === 'orphan') {
-            $head .= '<div class="note"><b>Before you delete an account:</b> check in WHMCS that the service is not active and paid, ask the customer, and take a backup. Then remove it through WHMCS or WHM &raquo; Terminate Accounts.</div>';
+        $filtered = $p['q'] !== '' || $p['status'] !== '';
+        $tools = '<form class="tools" method="get" action="app.cgi">' . $keep
+            . '<label class="search">' . self::icon('search') . '<input type="search" name="q" value="' . self::h($p['q']) . '" placeholder="Search username, domain, owner or email" aria-label="Search accounts"></label>'
+            . ($opts !== '' ? '<select name="status" data-auto aria-label="Status"><option value="">All statuses</option>' . $opts . '</select>' : '')
+            . '<button class="btn">Search</button>' . ($filtered ? '<a class="clear" href="' . self::h($l->url(['q' => '', 'status' => '', 'p' => 1])) . '">Clear</a>' : '')
+            . '<a class="btn csv" href="' . self::h($l->url(['p' => 1]) . '&view=csv') . '">' . self::icon('download') . 'Export CSV</a></form>';
+
+        $out = '<section class="card"><nav class="tabs" aria-label="Account lists">' . $nav . '</nav>' . $tools . '<p class="about">' . self::TABS[$tab][1]
+            . ($tab === 'orphan' ? ' <b>Before you delete one:</b> check in WHMCS that it is not an active, paid service, ask the customer, and take a backup.' : '') . '</p>';
+        if ($found === 0) {
+            return $out . '<div class="empty"><h2>' . ($filtered ? 'No matching accounts' : 'Nothing here') . '</h2><p>' . ($filtered ? 'Try another search, or clear the filters.' : 'No account is in this list.') . '</p></div></section>';
         }
-        $days = (int)$store->state()['settings']['confirm_days'];
+
+        $th = '';
+        foreach (['user' => ['Account', ''], '' => ['Status', ''], '-' => ['Reason', ''], 'disk' => ['Disk', 'Disk space used'], 'traffic' => ['Traffic', 'Web, email and FTP, this month and last month together'],
+            'created' => ['Created', 'When the account was created'], 'login' => ['Last login', 'Last cPanel login from a new IP address. Repeat logins from the same IP are not recorded, so treat it as a hint.']] as $k => [$label, $tip]) {
+            if (!isset(Listing::SORTS[$k])) {
+                $th .= '<th>' . $label . '</th>';
+                continue;
+            }
+            $on  = $p['sort'] === $k;
+            $dir = $on ? ($p['dir'] === 'desc' ? 'asc' : 'desc') : ($k === 'user' ? 'asc' : 'desc');
+            $th .= '<th' . ($k === 'user' ? '' : ' class="r"') . ($on ? ' aria-sort="' . $p['dir'] . 'ending"' : '') . '><a href="' . self::h($l->url(['sort' => $k, 'dir' => $dir, 'p' => 1])) . '" title="' . $tip . '"' . ($on ? ' class="on"' : '') . '>' . $label
+                . ($on ? ($p['dir'] === 'desc' ? ' ↓' : ' ↑') : '') . '</a></th>';
+        }
         $html = '';
-        foreach ($rows as $u => $a) {
-            $u    = (string)$u;
-            $v    = Classifier::VERDICTS[$a['verdict']];
-            $pill = '<span class="pill p-' . $v[0] . '">' . $v[1] . '</span>';
-            if ($a['verdict'] === 'orphan') {
-                $ok   = self::confirmed($a, $days);
-                $pill = '<span class="pill ' . ($ok ? 'p-orphan' : 'p-review') . '">' . ($ok ? 'Confirmed' : 'Watching') . '</span><small>since ' . date('j M Y', (int)$a['since']) . '</small>';
-            }
-            $list = '';
-            foreach (array_slice($a['domains'], 0, 100, true) as $d => $r) {
-                $list .= '<li><b>' . self::h((string)$d) . '</b> ' . self::h($r[1]) . '</li>';
-            }
-            if (count($a['domains']) > 100) {
-                $list .= '<li>and ' . (count($a['domains']) - 100) . ' more</li>';
-            }
-            $html .= '<tr><td><b>' . self::h($u) . '</b>' . ($a['suspended'] ? ' <span class="pill p-inuse">Suspended</span>' : '') . '<small>' . self::h($a['domain']) . '</small><small>Owner: ' . self::h($a['owner']) . '</small></td>'
-                . '<td>' . $pill . '</td>'
-                . '<td class="why"><details><summary>' . self::h($a['reason']) . ' <span class="mu">(' . count($a['domains']) . ' domain' . (count($a['domains']) === 1 ? '' : 's') . ')</span></summary><ul>' . $list . '</ul></details>'
-                . ($a['note'] !== '' ? '<small>Note: ' . self::h($a['note']) . '</small>' : '') . '</td>'
-                . self::num($a['disk_mb'], $a['disk_mb'] === null ? '–' : self::size((float)$a['disk_mb']))
-                . self::num($a['traffic_mb'], $a['traffic_mb'] === null ? '–' : self::size((float)$a['traffic_mb']))
-                . self::num($a['created'], $a['created'] ? date('j M Y', (int)$a['created']) : '–')
-                . self::num($a['last_login'], $a['last_login'] ? date('j M Y', (int)$a['last_login']) : '–')
-                . '<td class="r">' . self::action($u, $tab, $csrf) . '</td></tr>';
+        foreach (array_slice($rows, ($page - 1) * $p['per'], $p['per'], true) as $u => $a) {
+            $html .= self::row((string)$u, $a, $l, $page, $csrf);
         }
-        $th = '<th>Account</th><th>Status</th><th>Why</th>';
-        foreach (['Disk' => 'Disk space used', 'Traffic' => 'Web, email and FTP traffic, this month and last month', 'Created' => 'Account creation date', 'Last login' => 'Last cPanel login from a new IP address. cPanel does not record repeat logins from the same IP here, so treat it as a hint.'] as $t => $tip) {
-            $th .= '<th class="r" title="' . $tip . '"><button type="button" class="sort">' . $t . '</button></th>';
-        }
-        return '<div class="card">' . $head . '<div class="scroll"><table id="t"><thead><tr>' . $th . '<th></th></tr></thead><tbody>' . $html . '</tbody></table></div><div class="empty" id="none" hidden>No account matches your search.</div></div>';
-    }
-
-    private static function action(string $user, string $tab, string $csrf): string
-    {
-        if ($tab === 'inuse') {
-            return '';
-        }
-        $open = '<form method="post" action="app.cgi?tab=' . $tab . '">';
-        $id   = '<input type="hidden" name="user" value="' . self::h($user) . '">';
-        if ($tab === 'kept') {
-            return $open . self::hidden($csrf, 'unkeep') . $id . '<button class="btn sm">Stop keeping</button></form>';
-        }
-        return '<details class="keep"><summary class="btn sm">Keep</summary>' . $open . self::hidden($csrf, 'keep') . $id
-            . '<input type="text" name="note" maxlength="200" placeholder="Reason (optional)" aria-label="Reason"><button class="btn sm pri">Keep account</button></form></details>';
-    }
-
-    /** @param array<string,mixed>|null $form */
-    private static function settings(Store $store, string $csrf, ?array $form): string
-    {
-        $s    = $store->state()['settings'];
-        $html = '';
-        foreach (self::FIELDS as $k => [$label, $hint]) {
-            $list = is_array(Store::DEFAULTS[$k]);
-            $v    = $form[$k] ?? ($list ? implode("\n", $s[$k]) : (string)$s[$k]);
-            $v    = self::h(is_string($v) ? $v : '');
-            $html .= '<div class="field"><label for="' . $k . '">' . $label . '</label>'
-                . ($list ? '<textarea id="' . $k . '" name="' . $k . '" rows="3" spellcheck="false">' . $v . '</textarea>' : '<input type="number" min="0" id="' . $k . '" name="' . $k . '" value="' . $v . '">')
-                . '<p class="mu">' . self::h($hint) . ($list ? ' One per line.' : '') . '</p></div>';
-        }
-        return '<form class="card" method="post" action="app.cgi?view=settings">' . self::hidden($csrf, 'settings')
-            . '<div class="ch"><div><h2>Settings</h2><p class="mu">A scan also runs by itself every night.</p></div></div><div class="grid">' . $html . '</div><div class="ff"><button class="btn pri">Save settings</button></div></form>';
+        return $out . '<div class="scroll"><table><thead><tr>' . $th . '<th><span class="vh">Action</span></th></tr></thead><tbody>' . $html . '</tbody></table></div>'
+            . self::pager($l, $found, $page, $pages) . '</section>';
     }
 
     /** @param array<string,mixed> $a */
-    private static function confirmed(array $a, int $days): bool
+    private static function row(string $u, array $a, Listing $l, int $page, string $csrf): string
     {
-        return $a['since'] !== null && time() - (int)$a['since'] >= $days * 86400;
+        $group = Classifier::VERDICTS[$a['verdict']][0];
+        $label = ['confirmed' => 'Confirmed', 'watching' => 'Watching'][$a['state']] ?? Classifier::VERDICTS[$a['verdict']][1];
+        $pill  = '<span class="pill p-' . ($a['state'] === 'watching' ? 'review' : $group) . '">' . $label . '</span>'
+            . ($a['verdict'] === 'orphan' ? '<small>since ' . date('j M Y', (int)$a['since']) . '</small>' : '');
+        $count = count($a['domains']);
+        $list  = '';
+        foreach (array_slice($a['domains'], 0, 100, true) as $d => $r) {
+            $list .= '<li><b>' . self::h((string)$d) . '</b> ' . self::h($r[1]) . '</li>';
+        }
+        if ($count > 100) {
+            $list .= '<li>and ' . ($count - 100) . ' more</li>';
+        }
+        $why = self::h($a['reason']);
+        $why = '<details><summary>' . self::icon('chev') . '<span>' . $why . '<small>' . ($count === 1 ? '1 domain checked' : "$count domains checked") . '</small></span></summary><ul>' . $list . '</ul></details>'
+            . ($a['note'] !== '' ? '<small class="keepnote">Note: ' . self::h($a['note']) . '</small>' : '');
+
+        $tab    = $l->params['tab'];
+        $action = '';
+        if ($tab !== 'inuse') {
+            $open = '<form method="post" action="' . self::h($l->url(['p' => $page])) . '">' . self::hidden($csrf, $tab === 'kept' ? 'unkeep' : 'keep') . '<input type="hidden" name="user" value="' . self::h($u) . '">';
+            $action = $tab === 'kept' ? $open . '<button class="btn sm">Stop keeping</button></form>'
+                : '<details class="keep"><summary class="btn sm">' . self::icon('bookmark') . 'Keep</summary>' . $open
+                . '<label>Why keep ' . self::h($u) . '?<input type="text" name="note" maxlength="200" placeholder="Optional"></label><button class="btn sm pri">Keep account</button></form></details>';
+        }
+        $day = function ($t): string { return $t ? date('j M Y', (int)$t) : '<span class="na">Unknown</span>'; };
+        return '<tr><td class="acc"><b>' . self::h($a['domain']) . '</b>' . ($a['suspended'] ? '<span class="pill p-off">Suspended</span>' : '')
+            . '<small>' . self::h($u) . ($a['owner'] !== '' && $a['owner'] !== $u ? ' · owner ' . self::h($a['owner']) : '') . '</small></td>'
+            . '<td>' . $pill . '</td><td class="why">' . $why . '</td>'
+            . '<td class="r"><b>' . ($a['disk_mb'] === null ? '–' : self::size((float)$a['disk_mb'])) . '</b></td>'
+            . '<td class="r">' . ($a['traffic_mb'] === null ? '–' : self::size((float)$a['traffic_mb'])) . '</td>'
+            . '<td class="r">' . $day($a['created']) . '</td><td class="r">' . $day($a['last_login']) . '</td><td class="r act">' . $action . '</td></tr>';
     }
 
-    /** @param int|float|null $sort */
-    private static function num($sort, string $text): string
+    private static function pager(Listing $l, int $found, int $page, int $pages): string
     {
-        return '<td class="r nw" data-v="' . ($sort ?? -1) . '">' . $text . '</td>';
+        $p     = $l->params;
+        $first = ($page - 1) * $p['per'] + 1;
+        $per   = '';
+        foreach (Listing::PER_PAGE as $n) {
+            $per .= '<option' . ($n === $p['per'] ? ' selected' : '') . '>' . $n . '</option>';
+        }
+        $hidden = '';
+        foreach (['tab', 'q', 'status', 'sort', 'dir'] as $k) {
+            $hidden .= '<input type="hidden" name="' . $k . '" value="' . self::h($p[$k]) . '">';
+        }
+        $link = function (int $n, string $label, string $attr = '') use ($l): string {
+            return '<a href="' . self::h($l->url(['p' => $n])) . '"' . $attr . '>' . $label . '</a>';
+        };
+        $nav = '';
+        if ($pages > 1) {
+            // First, last, and the pages around the current one.
+            $show = array_filter(array_unique([1, 2, $page - 1, $page, $page + 1, $pages - 1, $pages]), function (int $n) use ($pages): bool { return $n >= 1 && $n <= $pages; });
+            sort($show);
+            $nav  = $page > 1 ? $link($page - 1, self::icon('prev'), ' aria-label="Previous page"') : '<span class="off">' . self::icon('prev') . '</span>';
+            $prev = 0;
+            foreach ($show as $n) {
+                $nav .= ($n > $prev + 1 ? '<span class="gap">…</span>' : '') . $link($n, number_format($n), $n === $page ? ' class="on" aria-current="page"' : '');
+                $prev = $n;
+            }
+            $nav .= $page < $pages ? $link($page + 1, self::icon('chev'), ' aria-label="Next page"') : '<span class="off">' . self::icon('chev') . '</span>';
+            $nav  = '<nav class="pages" aria-label="Pages">' . $nav . '</nav>';
+        }
+        return '<div class="pager"><span>Showing <b>' . number_format($first) . '–' . number_format(min($found, $first + $p['per'] - 1)) . '</b> of <b>' . number_format($found) . '</b></span>'
+            . $nav . '<form method="get" action="app.cgi">' . $hidden . '<label>Rows per page <select name="per" data-auto>' . $per . '</select></label><noscript><button class="btn sm">Show</button></noscript></form></div>';
+    }
+
+    /** @param array<string,mixed>|null $form */
+    private static function settings(Listing $l, string $csrf, ?array $form): string
+    {
+        $html = '';
+        foreach (['When is an account an orphan?' => ['confirm_days', 'new_days', 'traffic_mb'], 'This server and DNS' => ['extra_ips', 'nameservers', 'proxy_nets', 'resolvers']] as $title => $keys) {
+            $html .= '<section class="card set"><h2>' . $title . '</h2>';
+            foreach ($keys as $k) {
+                [$label, $hint] = self::FIELDS[$k];
+                $list = is_array(Store::DEFAULTS[$k]);
+                $v    = $form[$k] ?? ($list ? implode("\n", $l->settings[$k]) : (string)$l->settings[$k]);
+                $v    = self::h(is_string($v) ? $v : '');
+                $html .= '<div class="field"><div><label for="' . $k . '">' . $label . '</label><p>' . self::h($hint) . ($list ? ' One per line.' : '') . '</p></div>'
+                    . ($list ? '<textarea id="' . $k . '" name="' . $k . '" rows="3" spellcheck="false">' . $v . '</textarea>' : '<input type="number" min="0" id="' . $k . '" name="' . $k . '" value="' . $v . '">') . '</div>';
+            }
+            $html .= '</section>';
+        }
+        return '<form class="narrow" method="post" action="app.cgi?view=settings">' . self::hidden($csrf, 'settings') . '<h1>Settings</h1><p class="lead">Changes apply from the next scan. A scan also runs by itself every night.</p>'
+            . $html . '<div class="save"><button class="btn pri">Save settings</button></div></form>';
     }
 
     private static function size(float $mb): string
     {
+        if ($mb >= 1048576) {
+            return number_format($mb / 1048576, 2) . ' TB';
+        }
         return $mb >= 1024 ? number_format($mb / 1024, 1) . ' GB' : number_format($mb, $mb < 10 && $mb > 0 ? 1 : 0) . ' MB';
+    }
+
+    private static function percent(int $n, int $total): string
+    {
+        $p = $total > 0 ? $n * 100 / $total : 0;
+        return ($p > 0 && $p < 1 ? '<1' : (string)round($p)) . '%';
+    }
+
+    private static function duration(float $s): string
+    {
+        return $s < 90 ? max(1, (int)round($s)) . ' sec' : round($s / 60) . ' min';
     }
 
     private static function when(int $t): string
@@ -229,53 +288,66 @@ final class View
 
     public static function message(string $title, string $text): string
     {
-        return self::page($title, '<main><div class="card empty"><h2>' . self::h($title) . '</h2><p>' . self::h($text) . '</p></div></main>');
+        return self::page($title, '<main><section class="card empty"><span class="ei">' . self::icon('lock') . '</span><h2>' . self::h($title) . '</h2><p>' . self::h($text) . '</p></section></main>');
     }
 
-    private static function page(string $title, string $body, string $head = ''): string
+    private static function page(string $title, string $body): string
     {
-        return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' . $head
+        return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<title>' . self::h($title) . '</title><style>' . self::CSS . '</style></head><body>' . $body . '<script>' . self::JS . '</script></body></html>';
     }
 
     private const CSS = <<<'CSS'
-:root{--ink:#0f172a;--tx:#334155;--mu:#64748b;--bd:#e2e8f0;--bd2:#cbd5e1;--ln:#eef2f6;--sf2:#f8fafc;--brand:#c9301f;--navy:#23272e}
-*{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;background:#f4f6fa;color:var(--tx);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
-a{color:inherit}h2{margin:0;font-size:16px;color:var(--ink)}.mu{color:var(--mu);font-size:13px;margin:2px 0 0}.nw{white-space:nowrap}
-.top{display:flex;align-items:center;justify-content:space-between;background:var(--navy);padding:0 28px;height:64px}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none}.brand b{display:block;color:#fff;font-size:15px;line-height:1.25}.brand small{display:block;color:#9ca3af;font-size:12px}
-.mark{width:36px;height:36px;border-radius:10px;background:var(--brand);display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff}
-.tabs{display:flex;gap:6px;background:#fff;border-bottom:1px solid var(--bd);padding:0 28px;overflow-x:auto}
-.tabs a{padding:15px 12px 13px;color:var(--mu);text-decoration:none;font-weight:600;font-size:13.5px;border-bottom:2px solid transparent;white-space:nowrap}
-.tabs a:hover,.tabs a.on{color:var(--ink)}.tabs a.on{border-color:var(--brand)}.n{background:var(--ln);border-radius:99px;padding:1px 8px;font-size:12px;margin-left:4px}
-main{max-width:1360px;margin:0 auto;padding:26px 28px 8px}footer{max-width:1360px;margin:0 auto;padding:16px 28px 24px;color:var(--mu);font-size:12.5px}
-.btn{display:inline-flex;align-items:center;height:38px;padding:0 16px;border-radius:8px;border:1px solid var(--bd2);background:#fff;color:var(--ink);font:inherit;font-weight:600;font-size:13.5px;cursor:pointer;text-decoration:none;white-space:nowrap}
-.btn:hover{background:var(--sf2)}.btn.sm{height:30px;padding:0 11px;font-size:13px}.btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}.btn.pri:hover{background:#111418}.top .btn.pri{background:var(--brand);border-color:var(--brand)}.top .btn.pri:hover{background:#ad2718}.btn:disabled{opacity:.6;cursor:default}
-:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.msg{padding:13px 16px;border-radius:10px;margin-bottom:20px;border:1px solid}.msg.ok{background:#f0fdf4;border-color:#bbf7d0;color:#166534}.msg.err{background:#fef2f2;border-color:#fecaca;color:#991b1b}.msg.warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:22px}.kpi,.card{background:#fff;border:1px solid var(--bd);border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
-.kpi{padding:16px 20px}.kl{color:var(--mu);font-size:13px;font-weight:600}.kv{font-size:27px;font-weight:700;color:var(--ink);margin:4px 0}
-.ch{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--bd)}.tools{display:flex;gap:10px}
-.note{padding:11px 20px;background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e;font-size:13.5px}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;color:var(--mu);padding:10px 12px;background:var(--sf2);border-bottom:1px solid var(--bd);white-space:nowrap}
-td{padding:12px;border-bottom:1px solid var(--ln);vertical-align:top}tbody tr:last-child td{border-bottom:0}th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padding-right:20px}
-td b{color:var(--ink)}td small{display:block;color:var(--mu);font-size:12.5px}.r{text-align:right}.sort{border:0;background:none;padding:0;font:inherit;font-weight:700;color:inherit;cursor:pointer}.sort[data-d]:after{content:" ↓"}.sort[data-d="1"]:after{content:" ↑"}
-.why{min-width:260px;max-width:430px;overflow-wrap:anywhere}.why summary{cursor:pointer}.why ul{margin:8px 0 0;padding-left:18px;font-size:13px}
-.pill{display:inline-block;border-radius:99px;padding:1px 10px;font-size:12px;font-weight:600;white-space:nowrap}.p-orphan{background:#fee2e2;color:#b91c1c}.p-review{background:#fef3c7;color:#92400e}.p-inuse{background:#e2e8f0;color:#334155}
-.keep summary{list-style:none}.keep summary::-webkit-details-marker{display:none}.keep form{display:flex;gap:6px;margin-top:8px;justify-content:flex-end}.keep input{width:170px;height:30px}
-input,textarea{width:100%;height:38px;padding:0 12px;border:1px solid var(--bd2);border-radius:8px;font:inherit;color:var(--ink);background:#fff}textarea{height:auto;padding:8px 12px;font-family:ui-monospace,Consolas,monospace;font-size:13px}#q{width:230px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;padding:20px}.field label{display:block;font-weight:600;color:var(--ink);margin-bottom:6px}.ff{padding:16px 20px;border-top:1px solid var(--bd);text-align:right}
-.empty{text-align:center;padding:44px 24px;color:var(--mu)}.empty p{margin:6px auto 0;max-width:460px}
+:root{--ink:#14181f;--tx:#414a58;--mu:#6b7482;--ln:#e6e9ee;--ln2:#d3d8e0;--bg:#f5f6f8;--soft:#f9fafb;--brand:#c9301f;--orphan:#d63a2a;--review:#e5a020;--inuse:#2f9e6e;--kept:#5b6fd6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+a{color:inherit}h1,h2,p,ul{margin:0}h1{font-size:22px;line-height:1.3;letter-spacing:-.015em;color:var(--ink)}h2{font-size:14px;font-weight:600;color:var(--ink)}ul{padding:0;list-style:none}
+small{display:block;font-size:12.5px;color:var(--mu)}.i{width:16px;height:16px;flex:none}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+:focus-visible{outline:2px solid #3b6fe0;outline-offset:2px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;background:#fff;border-bottom:1px solid var(--ln);padding:14px 28px}
+.brand{display:flex;align-items:center;gap:11px;text-decoration:none}.brand b{display:block;font-size:15.5px;line-height:1.25;color:var(--ink);letter-spacing:-.01em}.brand small{line-height:1.3}
+.mark{width:36px;height:36px;border-radius:9px;background:var(--brand);color:#fff;display:grid;place-items:center}.mark .i{width:20px;height:20px;stroke-width:2.2}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.last{color:var(--mu);font-size:13px;margin-right:6px}
+.live{display:inline-flex;align-items:center;gap:8px;color:#1d6f4c;font-weight:600}.live i{width:8px;height:8px;border-radius:50%;background:var(--inuse);animation:pulse 1.4s infinite}@keyframes pulse{50%{opacity:.25}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 14px;border:1px solid var(--ln2);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-weight:600;font-size:13.5px;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s}
+.btn:hover{background:var(--soft);border-color:#b9c0cb}.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}.btn.pri:hover{background:#ae2819;border-color:#ae2819}.btn:disabled{opacity:.55;cursor:default}.btn.sm{height:30px;padding:0 10px;font-size:13px}.btn.sm .i{width:14px;height:14px}
+main{max-width:1440px;margin:0 auto;padding:24px 28px 0}footer{max-width:1440px;margin:0 auto;padding:18px 28px 26px;display:flex;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;color:var(--mu);font-size:12.5px}
+.card{background:#fff;border:1px solid var(--ln);border-radius:12px}
+.msg{display:flex;gap:10px;padding:12px 16px;border-radius:10px;margin-bottom:18px;border:1px solid;overflow-wrap:anywhere}.msg .i{width:18px;height:18px;margin-top:1px}.msg>div{min-width:0}
+.msg.ok{background:#eff9f4;border-color:#c5e8d7;color:#175c3e}.msg.err{background:#fdf2f1;border-color:#f5cdc8;color:#8f2116}.msg.warn{background:#fef8ea;border-color:#f3dfae;color:#7a5107}
+.over{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2fr);gap:18px;margin-bottom:18px}.over .card{padding:20px 24px}
+.big{font-size:38px;font-weight:700;line-height:1.15;letter-spacing:-.03em;color:var(--ink);margin:8px 0 6px}.space p{color:var(--mu);font-size:13px}.space p b{color:var(--ink)}
+.sh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.sh span{color:var(--mu);font-size:13px}
+.stackbar{display:flex;gap:3px;height:12px;margin:18px 0}.stackbar i{min-width:5px;border-radius:3px}.c-orphan{background:var(--orphan)}.c-review{background:var(--review)}.c-inuse{background:var(--inuse)}.c-kept{background:var(--kept)}
+.split ul{display:flex;flex-wrap:wrap;gap:8px 28px}.split li{display:flex;align-items:center;gap:7px;font-size:13px}.split li i{width:9px;height:9px;border-radius:3px}.split li b{color:var(--ink);margin-left:2px}.split li span{color:var(--mu)}
+.tabs{display:flex;gap:26px;padding:0 24px;border-bottom:1px solid var(--ln);overflow-x:auto;scrollbar-width:none}.tabs a{display:flex;align-items:center;gap:8px;padding:15px 0 13px;border-bottom:2px solid transparent;color:var(--mu);font-weight:600;text-decoration:none;white-space:nowrap}
+.tabs a:hover{color:var(--ink)}.tabs a.on{color:var(--ink);border-color:var(--brand)}.tabs span{background:#eef0f3;color:var(--tx);border-radius:6px;padding:0 7px;font-size:12px;line-height:20px}.tabs .on span{background:#fbe9e7;color:#a32517}
+.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 24px 0}.csv{margin-left:auto}.clear{color:var(--mu);font-size:13px;font-weight:600}
+input,textarea,select{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--ln2);border-radius:8px;height:36px;padding:0 11px}input:hover,textarea:hover,select:hover{border-color:#b9c0cb}textarea{height:auto;padding:8px 11px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}::placeholder{color:#79828f;opacity:1}
+.search{position:relative;flex:0 1 340px}.search .i{position:absolute;left:11px;top:10px;color:var(--mu)}.search input{width:100%;padding-left:34px}
+.about{padding:12px 24px 16px;color:var(--mu);font-size:13px}.about b{color:var(--tx)}
+.scroll{position:relative;overflow-x:auto;border-top:1px solid var(--ln)}table{width:100%;border-collapse:collapse}th{padding:10px 12px;text-align:left;font-size:12.5px;font-weight:600;color:var(--mu);background:var(--soft);border-bottom:1px solid var(--ln);white-space:nowrap}th a{text-decoration:none}th a:hover,th a.on{color:var(--ink)}
+td{padding:13px 12px;border-bottom:1px solid #eff1f4;vertical-align:top}tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fcfcfd}th:first-child,td:first-child{padding-left:24px}th:last-child,td:last-child{padding-right:24px}.r{text-align:right;white-space:nowrap}td b{color:var(--ink);font-weight:600}.na{color:var(--mu)}
+.acc{min-width:190px;overflow-wrap:anywhere}.acc .pill{margin-left:8px}.pill{display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:6px;font-size:12.5px;font-weight:600;line-height:22px;white-space:nowrap}.pill+small{margin-top:3px;white-space:nowrap}
+.p-orphan{background:#fdecea;color:#a32517}.p-review{background:#fdf3dc;color:#7a5107}.p-inuse{background:#e7f6ef;color:#175c3e}.p-off{background:#eceff3;color:#495364}
+.why{min-width:280px;max-width:440px;overflow-wrap:anywhere}.why summary{display:flex;gap:6px;cursor:pointer;list-style:none;border-radius:4px}summary::-webkit-details-marker{display:none}.why summary .i{width:14px;height:14px;margin-top:4px;color:var(--mu);transition:transform .12s}.why [open] summary .i{transform:rotate(90deg)}
+.why ul{margin:10px 0 2px 20px;padding:10px 14px;background:var(--soft);border:1px solid var(--ln);border-radius:8px;font-size:13px;max-height:260px;overflow:auto}.why li+li{margin-top:5px}.keepnote{margin:6px 0 0 20px}
+.keep[open]>summary{margin-bottom:8px}.keep form{width:210px;margin-left:auto;padding:12px;text-align:left;white-space:normal;background:var(--soft);border:1px solid var(--ln);border-radius:8px}.keep label{display:block;font-size:13px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}.keep input[type=text]{width:100%;height:32px;margin:6px 0 10px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:14px 24px;border-top:1px solid var(--ln);font-size:13px;color:var(--mu)}.pager b{color:var(--ink)}.pager select{height:32px;padding:0 6px;margin-left:6px}
+.pages{display:flex;gap:4px;flex-wrap:wrap}.pages a,.pages span{display:grid;place-items:center;min-width:32px;height:32px;padding:0 8px;border-radius:7px;font-weight:600;color:var(--tx);text-decoration:none}.pages a:hover{background:#eef0f3}.pages a.on{background:var(--ink);color:#fff}.pages .off{opacity:.35}
+.empty{text-align:center;padding:56px 24px}.empty h2{font-size:16px}.empty p{max-width:440px;margin:6px auto 0;color:var(--mu)}.ei{display:inline-grid;place-items:center;width:48px;height:48px;border-radius:12px;background:#fbe9e7;color:var(--brand);margin-bottom:14px}.ei .i{width:24px;height:24px}
+.narrow{max-width:920px;margin:0 auto}.lead{color:var(--mu);margin:4px 0 20px}.set{margin-bottom:18px}.set h2{padding:16px 24px;border-bottom:1px solid var(--ln);font-size:15px}.field{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px 32px;padding:18px 24px;border-bottom:1px solid #eff1f4}.field:last-child{border:0}.field label{font-weight:600;color:var(--ink)}.field p{color:var(--mu);font-size:13px;margin-top:2px}.field input,.field textarea{width:100%}.save{text-align:right}
+@media(max-width:860px){.over,.field{grid-template-columns:minmax(0,1fr)}.top,main,footer{padding-left:16px;padding-right:16px}.csv{margin-left:0}.search{flex-basis:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 CSS;
 
     private const JS = <<<'JS'
-(function(){var d=document,t=d.getElementById('t'),q=d.getElementById('q');if(!t){return;}
-var b=t.tBodies[0],none=d.getElementById('none');function rows(){return Array.prototype.slice.call(b.rows);}
-if(q){q.addEventListener('input',function(){var s=q.value.toLowerCase().trim(),n=0;rows().forEach(function(r){r.hidden=s!==''&&r.textContent.toLowerCase().indexOf(s)<0;if(!r.hidden){n++;}});none.hidden=n>0;});}
-var s=Array.prototype.slice.call(t.querySelectorAll('.sort'));
-s.forEach(function(x){x.addEventListener('click',function(){var i=x.parentNode.cellIndex,k=x.getAttribute('data-d')==='-1'?1:-1;s.forEach(function(y){y.removeAttribute('data-d');});x.setAttribute('data-d',k);
-rows().sort(function(m,n){return k*(m.cells[i].getAttribute('data-v')-n.cells[i].getAttribute('data-v'));}).forEach(function(r){b.appendChild(r);});});});
+(function(){var d=document;
+d.querySelectorAll('select[data-auto]').forEach(function(s){s.addEventListener('change',function(){s.form.submit();});});
+// The page sits in a frame as tall as itself: after a page change, go back to its top.
+d.querySelectorAll('.pages a').forEach(function(a){a.addEventListener('click',function(){try{sessionStorage.setItem('gho-top','1');}catch(e){}});});
+try{if(sessionStorage.getItem('gho-top')){sessionStorage.removeItem('gho-top');var t=d.querySelector('.tabs');if(t){t.scrollIntoView();}}}catch(e){}
+// While a scan runs, reload now and then, but not while someone is typing or reading details.
+var m=d.querySelector('main[data-reload]');if(m){setInterval(function(){var a=d.activeElement;if((a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))||d.querySelector('details[open]')){return;}location.href=m.getAttribute('data-reload');},10000);}
 })();
 JS;
 }

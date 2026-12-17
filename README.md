@@ -35,6 +35,8 @@ The scan looks up every domain of every account (main, addon, alias, subdomain) 
 | DNS points elsewhere, but the account had 10 MB of traffic or more this month and last | Needs review |
 | None of the above | **Orphan** |
 
+The lists are paged (25 to 200 rows). Search, status filter and sorting cover every account, not only the page you see, and the CSV contains every match.
+
 An orphan shows as *Watching* until it has looked like one for 7 days, then as *Confirmed*. The numbers can be changed under Settings.
 
 The last login date is only a hint. cPanel updates `~/.lastlogin` only when someone logs in from a new IP.

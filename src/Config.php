@@ -9,7 +9,7 @@ namespace GenHost\Orphan;
  */
 final class Config
 {
-    public const VERSION  = '1.0.0';
+    public const VERSION  = '1.1.0';
     public const APP_NAME = 'GenHost Orphan Finder';
 
     public static function dataDir(): string

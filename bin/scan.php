@@ -15,7 +15,6 @@ use GenHost\Orphan\Server;
 use GenHost\Orphan\Store;
 use GenHost\Orphan\WhmApi;
 
-ini_set('memory_limit', '512M');
 $store = new Store(Config::dataDir());
 ini_set('log_errors', '1');
 ini_set('error_log', $store->dir() . '/error.log');

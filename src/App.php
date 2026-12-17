@@ -12,7 +12,7 @@ final class App
         $user = (string)(getenv('REMOTE_USER') ?: '');
         if ($user === 'root' && $req->get('view') === 'csv') {
             try {
-                self::sendCsv(new Store(Config::dataDir()), $req->get('tab', 'orphan'));
+                self::sendCsv(new Listing(new Store(Config::dataDir()), $req->query));
                 return;
             } catch (\Throwable $e) {
                 error_log('[' . Config::APP_NAME . '] csv: ' . $e->getMessage());
@@ -47,7 +47,7 @@ final class App
                     $form  = $req->body;
                 }
             }
-            return View::render($store, $view, $req->get('tab', 'orphan'), $csrf->token(), $flash, $form);
+            return View::render(new Listing($store, $req->query), $store->scanRunning(), $view, $csrf->token(), $flash, $form);
         } catch (\Throwable $e) {
             error_log('[' . Config::APP_NAME . '] ' . get_class($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
             return View::message('Something went wrong', 'The error was written to ' . Config::dataDir() . '/error.log.');
@@ -142,10 +142,10 @@ final class App
         usleep(700000); // give it time to take the lock, so the page shows "running"
     }
 
-    private static function sendCsv(Store $store, string $tab): void
+    private static function sendCsv(Listing $list): void
     {
-        $csv = self::csv($store, $tab);
-        foreach (['Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="genhost-' . (isset(View::TABS[$tab]) ? $tab : 'orphan') . '-accounts-' . date('Ymd') . '.csv"', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'] as $k => $v) {
+        $csv = self::csv($list);
+        foreach (['Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="genhost-' . $list->params['tab'] . '-accounts-' . date('Ymd') . '.csv"', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'] as $k => $v) {
             PHP_SAPI === 'cli' ? print("$k: $v\r\n") : header("$k: $v");
         }
         if (PHP_SAPI === 'cli') {
@@ -154,13 +154,14 @@ final class App
         echo $csv;
     }
 
-    public static function csv(Store $store, string $tab): string
+    /** Every account that matches the current search and filter, not just one page. */
+    public static function csv(Listing $list): string
     {
         $h = fopen('php://temp', 'w+');
         fputcsv($h, ['Username', 'Main domain', 'Status', 'Reason', 'Orphan since', 'Disk MB', 'Traffic MB (this month + last)', 'Created', 'Last login from a new IP', 'Suspended', 'Owner', 'Package', 'Contact email', 'All domains', 'Keep note'], ',', '"', '');
-        foreach (View::rows($store, $tab) as $u => $a) {
+        foreach ($list->rows() as $u => $a) {
             $day = function ($t): string { return $t ? date('Y-m-d', (int)$t) : ''; };
-            $row = [(string)$u, $a['domain'], Classifier::VERDICTS[$a['verdict']][1], $a['reason'], $day($a['since']), (string)$a['disk_mb'], (string)$a['traffic_mb'],
+            $row = [(string)$u, $a['domain'], $a['verdict'] === 'orphan' ? 'Orphan (' . $a['state'] . ')' : Classifier::VERDICTS[$a['verdict']][1], $a['reason'], $day($a['since']), (string)$a['disk_mb'], (string)$a['traffic_mb'],
                 $day($a['created']), $day($a['last_login']), $a['suspended'] ? 'yes' : 'no', $a['owner'], $a['plan'], $a['email'], implode(' ', array_keys($a['domains'])), $a['note']];
             // A cell that starts like a formula would run in Excel.
             fputcsv($h, array_map(function (string $v): string { return preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v; }, $row), ',', '"', '');

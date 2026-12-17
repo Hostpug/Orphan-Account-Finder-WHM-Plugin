@@ -8,6 +8,7 @@ use GenHost\Orphan\App;
 use GenHost\Orphan\Classifier;
 use GenHost\Orphan\Csrf;
 use GenHost\Orphan\DnsClient;
+use GenHost\Orphan\Listing;
 use GenHost\Orphan\Net;
 use GenHost\Orphan\Request;
 use GenHost\Orphan\ScanException;
@@ -186,18 +187,18 @@ $csrf = (new Csrf(Csrf::loadSecret("$root/data"), 'root', 'sess'))->token();
 $get  = function (array $q) { return App::handle(new Request('GET', $q, []), 'root', 'sess'); };
 $post = function (array $b) use ($csrf) { return App::handle(new Request('POST', [], $b + ['csrf' => $csrf]), 'root', 'sess'); };
 $page = $get([]);
-check('orphan list', strpos($page, '<b>gone</b>') !== false && strpos($page, '<b>live</b>') === false && strpos($page, 'Confirmed') !== false);
+check('orphan list', strpos($page, '<b>gone.com</b>') !== false && strpos($page, '<b>live.com</b>') === false && strpos($page, 'Confirmed') !== false);
 check('resellers and guests are refused', strpos(App::handle(new Request('GET', [], []), 'resell', 's'), 'Only the root user') !== false && strpos(App::handle(new Request('GET', [], []), '', ''), 'Only the root user') !== false);
 check('a form without a token is refused', strpos(App::handle(new Request('POST', [], ['action' => 'keep', 'user' => 'gone']), 'root', 'sess'), 'expired') !== false && $store->state()['keep'] === []);
 $page = $post(['action' => 'keep', 'user' => 'gone', 'note' => '<script>x</script>']);
-check('keep moves it off the list', strpos($page, '<b>gone</b>') === false && isset($store->state()['keep']['gone']));
+check('keep moves it off the list', strpos($page, 'value="gone"') === false && isset($store->state()['keep']['gone']));
 $kept = $get(['tab' => 'kept']);
 check('note is escaped', strpos($kept, '&lt;script&gt;x') !== false && strpos($kept, '<script>x') === false);
 check('unknown account cannot be kept', strpos($post(['action' => 'keep', 'user' => 'nope']), 'not in the last scan') !== false);
 $post(['action' => 'unkeep', 'user' => 'gone']);
-check('unkeep brings it back', strpos($get([]), '<b>gone</b>') !== false);
-$csv = App::csv($store, 'orphan');
-check('CSV', strpos($csv, "gone,gone.com,Orphan") !== false && strpos($csv, "'=HYPERLINK") !== false && strpos($csv, 'live.com') === false);
+check('unkeep brings it back', strpos($get([]), 'value="gone"') !== false);
+$csv = App::csv(new Listing($store));
+check('CSV', strpos($csv, "gone,gone.com,\"Orphan (") !== false && strpos($csv, "'=HYPERLINK") !== false && strpos($csv, 'live.com') === false);
 $good = ['action' => 'settings', 'confirm_days' => '14', 'new_days' => '30', 'traffic_mb' => '10', 'extra_ips' => "45.1.1.1\n45.1.1.2", 'nameservers' => 'NS9.genhost.in', 'proxy_nets' => '45.9.0.0/24', 'resolvers' => '1.1.1.1 9.9.9.9'];
 $post($good);
 $s = $store->state()['settings'];
@@ -208,10 +209,50 @@ foreach (['confirm_days' => '-1', 'extra_ips' => '1.2.3', 'resolvers' => '', 'pr
 }
 check('every verdict has a tab', array_diff(array_column(array_values(Classifier::VERDICTS), 0), array_keys(\GenHost\Orphan\View::TABS)) === []);
 
+echo "Large server\n";
+$big = $store->read('results.json');
+$tpl = $big['accounts'];
+$big['accounts'] = [];
+for ($i = 1; $i <= 4200; $i++) {
+    $v = ['orphan', 'live', 'cfidle', 'live', 'live', 'live', 'mailmx', 'live', 'busy', 'live'][$i % 10];
+    $a = $tpl[$v === 'orphan' ? 'gone' : $v];
+    $a['domain']  = sprintf('site%04d.com', $i);
+    $a['domains'] = [$a['domain'] => array_values($a['domains'])[0], "blog$i.net" => ['elsewhere', 'points to 93.184.216.34']];
+    $a['reason']  = $a['domain'] . ' ' . array_values($a['domains'])[0][1];
+    $a['disk_mb'] = $i === 10 ? null : ($i * 37) % 9000;
+    $a['email']   = 'x@mail.test';
+    $a['since']   = $a['verdict'] === 'orphan' ? $now - ($i % 20) * 86400 : null;
+    if ($a['verdict'] === 'orphan' && $i % 20 === 0) {
+        $a['since'] = $now - 20 * 86400;
+    }
+    $big['accounts'][sprintf('user%04d', $i)] = $a;
+}
+$big['checked'] = 8400;
+$big['seconds'] = 412;
+$store->write('results.json', $big);
+$t    = microtime(true);
+$html = $get(['tab' => 'inuse']);
+check('a page of 4200 accounts is quick and small', microtime(true) - $t < 1.5 && strlen($html) < 200000, round(microtime(true) - $t, 2) . 's ' . strlen($html));
+$seen = [];
+for ($i = 1; $i <= 59; $i++) {
+    preg_match_all('/<td class="acc"><b>([^<]+)/', $get(['tab' => 'inuse', 'p' => (string)$i]), $m);
+    $seen = array_merge($seen, $m[1]);
+}
+check('the pages together show every account once', count($seen) === 2940 && count(array_unique($seen)) === 2940, (string)count($seen));
+$rows = function (array $q) use ($store): array { return (new Listing($store, $q))->rows(); };
+check('search covers all pages and addon domains', array_keys($rows(['tab' => 'inuse', 'q' => 'BLOG4101.net'])) === ['user4101']);
+check('status filter', count($rows(['status' => 'confirmed'])) === 210 && count($rows(['status' => 'watching'])) === 210 && count($rows(['tab' => 'review', 'status' => 'proxy'])) === 420);
+$asc = array_column($rows(['sort' => 'disk', 'dir' => 'asc']), 'disk_mb');
+check('sorting, unknown sizes last', $asc[0] <= $asc[1] && end($asc) === null);
+check('a page number that is too high shows the last page', strpos($get(['p' => '999']), '401–420') !== false);
+check('bad values fall back', (new Listing($store, ['tab' => 'x', 'sort' => 'y', 'per' => '9999', 'p' => '-4', 'q' => ['a'], 'status' => '"><b>']))->params === (new Listing($store))->params);
+check('search text is escaped', strpos($get(['q' => '"><script>z']), '<script>z') === false);
+check('CSV has every match, not one page', substr_count(App::csv(new Listing($store, ['p' => '2'])), "\n") === 421);
+
 $dump = getenv('GHO_DUMP_DIR');
 if (is_string($dump) && $dump !== '') {
     foreach (['orphan', 'review', 'inuse'] as $t) {
-        file_put_contents("$dump/$t.html", $get(['tab' => $t]));
+        file_put_contents("$dump/$t.html", $get(['tab' => $t] + ($t === 'inuse' ? ['p' => '7'] : [])));
     }
     file_put_contents("$dump/settings.html", $get(['view' => 'settings']));
 }
