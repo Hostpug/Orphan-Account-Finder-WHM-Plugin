@@ -1,0 +1,19 @@
+[%
+USE Whostmgr;
+WRAPPER 'master_templates/master.tmpl'
+    header = 'GenHost Orphan Finder',
+    skipheader = 1,
+    theme = 'bootstrap';
+%]
+<iframe id="gho-frame" src="app.cgi" title="GenHost Orphan Finder" style="width:100%;min-height:780px;border:0"></iframe>
+<script>
+(function () {
+    var f = document.getElementById('gho-frame');
+    function fit() {
+        try { f.style.height = (f.contentWindow.document.body.scrollHeight + 20) + 'px'; } catch (e) {}
+    }
+    f.addEventListener('load', fit);
+    setInterval(fit, 1000);
+})();
+</script>
+[% END %]
